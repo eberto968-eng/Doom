@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_icon_family_characters">Personajes</string>
+    <string name="customise_icons_characters_caption">El nombre bajo el icono en tu pantalla de inicio también cambia. Tu tema y tus módulos se quedan exactamente como están.</string>
+    <string name="app_icon_variant_red">Rojo</string>
+    <string name="app_icon_variant_miles">Miles</string>
+    <string name="app_icon_variant_web">Telaraña</string>
+    <string name="app_icon_variant_mask">Máscara</string>
+    <string name="app_icon_variant_pink">Rosa</string>
+    <string name="app_icon_variant_hood">Capucha</string>
+    <string name="app_icon_variant_emblem">Emblema</string>
+    <string name="app_icon_variant_manga">Manga</string>
+    <string name="app_icon_variant_headphones">Auriculares</string>
+    <string name="app_icon_variant_ring">Aro</string>
+</resources>

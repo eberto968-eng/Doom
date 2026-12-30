@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the names the launcher shows under the character icons: proper names, so never translated -->
+    <string name="app_name_spider_music" translatable="false">Spider Music</string>
+    <string name="app_name_goku_music" translatable="false">Goku Music</string>
+    <string name="app_name_doom_music" translatable="false">Doom Music</string>
+    <string name="app_icon_spider_man" translatable="false">Spider-Man</string>
+    <string name="app_icon_spider_gwen" translatable="false">Spider-Gwen</string>
+    <string name="app_icon_goku" translatable="false">Goku</string>
+    <string name="app_icon_doom" translatable="false">Doctor Doom</string>
+    <string name="app_icon_family_with_name" translatable="false">%1$s · %2$s</string>
+    <string name="app_icon_family_characters">Characters</string>
+    <string name="customise_icons_characters_caption">The name under the icon on your home screen changes with it. Your theme and modules stay exactly as they are.</string>
+    <string name="app_icon_variant_red">Red</string>
+    <string name="app_icon_variant_miles">Miles</string>
+    <string name="app_icon_variant_web">Web</string>
+    <string name="app_icon_variant_mask">Mask</string>
+    <string name="app_icon_variant_pink">Pink</string>
+    <string name="app_icon_variant_hood">Hood</string>
+    <string name="app_icon_variant_emblem">Emblem</string>
+    <string name="app_icon_variant_manga">Manga</string>
+    <string name="app_icon_variant_headphones">Headphones</string>
+    <string name="app_icon_variant_ring">Ring</string>
+</resources>

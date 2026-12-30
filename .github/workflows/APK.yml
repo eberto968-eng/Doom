@@ -1,0 +1,227 @@
+# APK de Mochy Music en GitHub Actions, dimensionado para el runner gratuito de repositorios PRIVADOS.
+#
+# Por qué existe esta versión (datos confirmados):
+#  - Un repositorio privado recibe un runner de 2 CPU y 8 GB de RAM; el CI original del proyecto corre en un
+#    repositorio público (4 CPU, 16 GB).
+#  - gradle.properties del proyecto permite 6 GB de memoria al demonio de Gradle Y otros 6 GB al de Kotlin.
+#  - El sabor "universal" compila el código nativo (≈104 000 líneas de C/C++) 4 veces, una por arquitectura.
+# Aquí: un solo proceso de Gradle con memoria acotada, sin tareas en paralelo, 8 GB de memoria de intercambio,
+# disco liberado, NDK/CMake instalados de antemano y un monitor que deja constancia de memoria y disco.
+#
+# Uso: Actions > APK > Run workflow. Primero "verificar" (rápido), luego "apk".
+#   modo=verificar  compila recursos y Kotlin y corre las pruebas nuevas, sin código nativo ni APK
+#   modo=apk        genera el APK
+#   tipo=debug      se instala AL LADO de tu Mochy ("mochy Debug")
+#   tipo=release    app "Mochy Music", firmada con clave de depuración: NO se instala encima de la original
+#   abi=arm64       casi todos los teléfonos actuales (1 arquitectura)   abi=universal  4 arquitecturas (mucho más pesado)
+name: APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "verificar = solo compila Kotlin y recursos y corre las pruebas; apk = genera el APK"
+        type: choice
+        default: apk
+        options:
+          - apk
+          - verificar
+      tipo:
+        description: "debug se instala al lado de tu Mochy; release es la app Mochy Music"
+        type: choice
+        default: debug
+        options:
+          - debug
+          - release
+      abi:
+        description: "arm64 = teléfonos actuales (ligero); universal = 4 arquitecturas (pesado)"
+        type: choice
+        default: arm64
+        options:
+          - arm64
+          - universal
+      memoria:
+        description: "Memoria máxima de Gradle (el runner tiene 8 GB en total)"
+        type: choice
+        default: 5g
+        options:
+          - 4g
+          - 5g
+          - 6g
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: ${{ inputs.modo }} · ${{ inputs.abi }} · ${{ inputs.tipo }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      MODO: ${{ inputs.modo }}
+      TIPO: ${{ inputs.tipo }}
+      ABI: ${{ inputs.abi }}
+      MEMORIA: ${{ inputs.memoria }}
+    steps:
+      - name: Recursos del runner
+        run: |
+          echo "CPU: $(nproc) | $(grep MemTotal /proc/meminfo)"
+          free -m
+          df -h /
+          echo "Imagen: ${ImageOS:-?} ${ImageVersion:-?}"
+          echo "ANDROID_HOME=${ANDROID_HOME:-?}"
+          ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/platforms" 2>/dev/null || true
+
+      - name: Liberar disco y añadir memoria de intercambio
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo docker image prune --all --force > /dev/null 2>&1 || true
+          sudo apt-get clean || true
+          df -h /
+          if sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile > /dev/null && sudo swapon /swapfile; then
+            echo "Memoria de intercambio de 8 GB activada"
+          else
+            echo "::warning::No se pudo crear la memoria de intercambio"
+          fi
+          free -m
+
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Configurar Gradle para 8 GB de RAM
+        run: |
+          mkdir -p ~/.gradle
+          # Este archivo manda sobre el gradle.properties del proyecto (que pide 6 GB + 6 GB) sin modificarlo.
+          cat > ~/.gradle/gradle.properties <<PROPS
+          org.gradle.jvmargs=-Xmx${MEMORIA} -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8
+          kotlin.compiler.execution.strategy=in-process
+          org.gradle.parallel=false
+          org.gradle.workers.max=2
+          PROPS
+          sed -i 's/^[[:space:]]*//' ~/.gradle/gradle.properties
+          cat ~/.gradle/gradle.properties
+
+      - name: Instalar el NDK y CMake que pide el proyecto
+        run: |
+          NDK=$(grep -m1 -oP 'ndkVersion\s*=\s*"\K[^"]+' app/build.gradle.kts || true)
+          CMK=$(grep -A2 'src/main/cpp/CMakeLists.txt' app/build.gradle.kts | grep -m1 -oP 'version\s*=\s*"\K[^"]+' || true)
+          echo "El proyecto pide NDK=${NDK:-?} y CMake=${CMK:-?}"
+          PKGS=()
+          [ -n "$NDK" ] && PKGS+=("ndk;$NDK")
+          [ -n "$CMK" ] && PKGS+=("cmake;$CMK")
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
+          if [ -n "$SDKM" ] && [ "${#PKGS[@]}" -gt 0 ]; then
+            yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null 2>&1 || true
+            "$SDKM" --sdk_root="$ANDROID_HOME" --install "${PKGS[@]}" > /tmp/sdkmanager.log 2>&1 \
+              || { tail -n 20 /tmp/sdkmanager.log; echo "::warning::sdkmanager no pudo instalarlos; el plugin de Android lo intentará al compilar"; }
+          fi
+          ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" 2>/dev/null || true
+          df -h /
+
+      - name: Clave de depuración
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkey -v \
+            -keystore ~/.android/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Compilar (con monitor de memoria y disco)
+        id: build
+        run: |
+          chmod +x gradlew
+          case "$ABI" in
+            arm64) CAP=Arm64; DIRABI=arm64Foss ;;
+            universal) CAP=Universal; DIRABI=universalFoss ;;
+            *) echo "ABI no válida: $ABI"; exit 1 ;;
+          esac
+          case "$TIPO" in
+            debug) TCAP=Debug ;;
+            release) TCAP=Release ;;
+            *) echo "Tipo no válido: $TIPO"; exit 1 ;;
+          esac
+          case "$MODO" in
+            apk) TAREAS=(":app:assemble${CAP}Foss${TCAP}") ;;
+            verificar)
+              TIPO=debug; TCAP=Debug
+              TAREAS=(":app:process${CAP}Foss${TCAP}Resources" ":app:compile${CAP}Foss${TCAP}Kotlin" ":app:test${CAP}Foss${TCAP}UnitTest" "--tests" "*ShareWindowTest") ;;
+            *) echo "Modo no válido: $MODO"; exit 1 ;;
+          esac
+          echo "apk=app/build/outputs/apk/${DIRABI}/${TIPO}" >> "$GITHUB_OUTPUT"
+          echo "Tareas de Gradle: ${TAREAS[*]}"
+
+          monitor() {
+            while true; do
+              {
+                printf '[monitor %s] ' "$(date -u +%H:%M:%S)"
+                free -m | awk 'NR==2{printf "RAM usada=%sMB disponible=%sMB | ",$3,$7} NR==3{printf "swap usada=%sMB | ",$3}'
+                df -m --output=avail / | awk 'NR==2{printf "disco libre=%sMB | ",$1}'
+                ps -eo rss=,comm= --sort=-rss | head -n 1 | awk '{printf "mayor proceso: %s %dMB",$2,$1/1024}'
+                echo
+              } 2>/dev/null
+              sleep 30
+            done
+          }
+          monitor &
+          MON=$!
+          trap 'kill "$MON" 2>/dev/null || true' EXIT
+
+          ./gradlew "${TAREAS[@]}" \
+            --no-daemon --no-configuration-cache --console=plain --warning-mode=summary --max-workers=2 --stacktrace \
+            2>&1 | tee build.log
+
+      - name: Diagnóstico
+        if: always()
+        run: |
+          echo "=== memoria y disco ==="; free -m; df -h /
+          echo "=== OOM killer del kernel ==="
+          sudo dmesg 2>/dev/null | grep -iE "out of memory|oom-kill|killed process" | tail -n 20 || true
+          echo "=== fallos de la JVM ==="
+          ls -la hs_err_pid*.log 2>/dev/null || echo "(ninguno)"
+          echo "=== últimas líneas del log de Gradle ==="
+          tail -n 40 build.log 2>/dev/null || echo "(no hay build.log)"
+
+      - name: Guardar registros
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: registros-${{ inputs.modo }}-${{ inputs.abi }}-${{ inputs.tipo }}
+          path: |
+            build.log
+            hs_err_pid*.log
+            /home/runner/.gradle/daemon/*/daemon-*.out.log
+            app/build/reports/tests
+            app/build/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Guardar el APK
+        if: success() && inputs.modo == 'apk'
+        uses: actions/upload-artifact@v6
+        with:
+          name: mochy-music-${{ inputs.tipo }}-${{ inputs.abi }}
+          path: ${{ steps.build.outputs.apk }}/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Resumen
+        if: success() && inputs.modo == 'apk'
+        run: |
+          {
+            echo "### APK generado"
+            ls -lh "${{ steps.build.outputs.apk }}"/*.apk | awk '{print "- `" $9 "` (" $5 ")"}'
+          } >> "$GITHUB_STEP_SUMMARY"

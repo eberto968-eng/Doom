@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the control bar's pill that switches between a song's video and its cover -->
+    <string name="tv_show_video">Watch video</string>
+    <string name="tv_show_cover">Show cover</string>
+</resources>
